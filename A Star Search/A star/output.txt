@@ -1,0 +1,9 @@
+
+=== Weighted A* Metrics (heuristic: LINEAR_CONFLICT) ===
+W       Nodes Explored    Solution Cost   
+------------------------------------------
+1       88677             48              
+1.2     5362              48              
+2       563               58              
+5       531               90              
+
