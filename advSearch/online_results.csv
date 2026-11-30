@@ -1,0 +1,3 @@
+ConfigID,P1Heuristic,P2Heuristic,P1Depth,P2Depth,Winner,TimeSec,Nodes
+1,5,5,5,5,2,0.010408,10459
+1,5,5,5,5,2,0.0182844,8286

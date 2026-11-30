@@ -1,0 +1,378 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{pdflscape}
+
+\title{Implementation and Empirical Evaluation of\\
+Heuristic and Metaheuristic Algorithms for the\\
+Maximum Cut Problem}
+\author{Sourav Sarker\\Student ID: 2205083}
+
+\date{} %
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+The Maximum Cut (Max-Cut) problem is a fundamental NP-hard combinatorial
+optimization problem with wide-ranging applications in statistical physics,
+VLSI circuit design, and network partitioning. Given an undirected, weighted
+graph, the goal is to partition its vertices into two disjoint sets so that
+the total weight of the edges crossing the partition is maximized. Because
+Max-Cut is NP-hard, exact algorithms do not scale to large instances, which
+motivates the use of constructive heuristics, local search, and metaheuristics
+such as GRASP (Greedy Randomized Adaptive Search Procedure) to obtain
+high-quality solutions in reasonable time.
+
+This report presents an implementation and empirical evaluation of five
+algorithmic strategies for Max-Cut, tested on the 54 standard Max-Cut
+benchmark instances (G1 through G54). All algorithms were implemented in
+C++, and results for every instance were collected into a single CSV file
+and visualized using Python/Matplotlib.
+
+\subsection{Problem Formulation}
+
+Given an undirected graph $G = (V, E)$ with edge weights $w_{uv}$ for each
+edge $(u, v) \in E$, the Max-Cut problem seeks a partition of $V$ into two
+sets $S$ and $\bar{S} = V \setminus S$ that maximizes the total weight of
+crossing edges:
+
+\begin{equation}
+\max_{S \subseteq V} \; w(S, \bar{S}) = \sum_{\substack{u \in S,\, v \in \bar{S} \\ (u,v) \in E}} w_{uv}
+\end{equation}
+
+Several of the benchmark instances used here (e.g.\ G6--G10, G18--G21,
+G27--G31, G39--G42) contain \emph{negative} edge weights, which makes the
+random and greedy heuristics behave quite differently than on purely
+positive-weight graphs, as discussed in Section~\ref{sec:analysis}.
+
+\section{Algorithms Used}
+
+\subsection{Simple Randomized Heuristic}
+
+Each vertex $v \in V$ is independently assigned to side $0$ or side $1$
+with equal probability ($p = 0.5$), using \texttt{rand()\%2}. To obtain a
+stable estimate of the expected cut value, this procedure is repeated for
+\texttt{randIters} trials (30 trials per instance in this study), and both
+the average cut weight over all trials and the best cut weight encountered
+are tracked. The reported ``Simple Randomized'' value in Table~\ref{tab:results}
+is the average over these trials.
+
+\subsection{Simple Greedy Heuristic}
+
+The greedy construction first identifies the edge $(u^{*}, v^{*})$ with the
+maximum weight in the graph and places its two endpoints on opposite sides
+of the partition. Every remaining vertex $z$ is then processed once: two
+running sums, $\sigma_X(z)$ and $\sigma_Y(z)$, track the total weight of
+$z$'s already-assigned neighbors on side $0$ and side $1$ respectively.
+Vertex $z$ is greedily assigned to whichever side its neighbors are
+\emph{less} concentrated on (i.e.\ the side that maximizes its immediate
+contribution to the cut), and the $\sigma$ sums of its unassigned neighbors
+are updated incrementally. This yields a single deterministic solution in
+one pass over the vertices.
+
+\subsection{Semi-Greedy Heuristic ($\alpha = 0.5$)}
+
+To balance greedy exploitation with randomized exploration, the semi-greedy
+heuristic builds a Restricted Candidate List (RCL) at every step. As in the
+greedy construction, the endpoints of the maximum-weight edge are placed
+first. At each subsequent iteration, every unassigned candidate vertex $v$
+is scored by its best potential contribution to either side,
+$g(v) = \max(\sigma_X(v), \sigma_Y(v))$, and the threshold
+
+\begin{equation}
+\mu = w_{\min} + \alpha \,(w_{\max} - w_{\min})
+\end{equation}
+
+is computed from the minimum and maximum candidate scores. Vertices with
+$g(v) \ge \mu$ enter the RCL, and one is chosen uniformly at random from the
+RCL and assigned to its best side. This is repeated until all vertices are
+placed. In this implementation the parameter is set to $\alpha = 0.5$,
+giving an even balance between purely greedy ($\alpha = 1$) and purely
+random ($\alpha = 0$) candidate selection.
+
+\subsection{Local Search}
+
+Using a 1-flip neighborhood, local search starts from a given partition and
+repeatedly looks for the vertex whose flip gives the largest strictly
+positive improvement in cut weight, i.e.\ the vertex $v$ maximizing
+$\Delta(v) = \sigma_{\text{same}}(v) - \sigma_{\text{other}}(v)$, where
+$\sigma_{\text{same}}(v)$ and $\sigma_{\text{other}}(v)$ are the total
+weights of $v$'s neighbors currently on the same side and the opposite
+side. The best-improving vertex is flipped, the $\sigma$ values of its
+neighbors are updated incrementally, and the process repeats until no
+vertex flip improves the cut (a local optimum is reached). In this study,
+local search is applied independently to both the Simple Greedy solution
+and the Semi-Greedy solution, so that its improvement from each starting
+point can be compared directly.
+
+\subsection{GRASP Metaheuristic}
+
+GRASP (Greedy Randomized Adaptive Search Procedure) combines the
+Semi-Greedy construction with Local Search in a multi-start loop. On each
+of \texttt{graspIters} iterations (50 in this study), a new solution is
+constructed with the Semi-Greedy heuristic ($\alpha = 0.5$) and then refined
+to a local optimum with Local Search. The best cut value found across all
+50 iterations is reported as the final GRASP result, and the average cut
+value across the 50 constructed-and-refined solutions is also computed
+internally.
+
+\section{Experimental Setup \& Results}
+
+All five algorithms were implemented in C++17 (see \texttt{2205083.cpp})
+and evaluated in batch mode across all 54 standard Max-Cut benchmark
+instances, G1 through G54. For every instance the program records: the
+number of vertices $|V|$ and edges $|E|$; the average value of the Simple
+Randomized heuristic (30 trials); the value produced by the Simple Greedy
+heuristic; the value produced by the Semi-Greedy heuristic ($\alpha=0.5$);
+the value obtained after applying Local Search to the Greedy solution; the
+value obtained after applying Local Search to the Semi-Greedy solution; and
+the best value found by GRASP over 50 iterations. All results were written
+to \texttt{2205083.csv} and are reproduced in full in
+Table~\ref{tab:results}.
+
+To make the results easier to compare visually, the 54 instances are
+grouped into five figures of (at most) ten consecutive graphs each,
+following the numerical order G1--G10, G11--G20, G21--G30, G31--G40, and
+G41--G54. Each figure shows six grouped bars per instance: Randomized,
+Greedy, Semi-Greedy, Local Search (from Greedy), Local Search (from
+Semi-Greedy), and GRASP.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graphs_G1_G10.png}
+\caption{Performance comparison on benchmark instances G1 to G10.}
+\label{fig:g1g10}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graphs_G11_G20.png}
+\caption{Performance comparison on benchmark instances G11 to G20.}
+\label{fig:g11g20}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graphs_G21_G30.png}
+\caption{Performance comparison on benchmark instances G21 to G30.}
+\label{fig:g21g30}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graphs_G31_G40.png}
+\caption{Performance comparison on benchmark instances G31 to G40.}
+\label{fig:g31g40}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graphs_G41_G54.png}
+\caption{Performance comparison on benchmark instances G41 to G54.}
+\label{fig:g41g54}
+\end{figure}
+
+For the subset of instances where a known best value or upper bound was
+available, Figure~\ref{fig:knowngap} directly compares the GRASP result
+against that reference value.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{known_best_gap.png}
+\caption{GRASP best value versus the known best/upper bound, for the
+instances where a reference value is available.}
+\label{fig:knowngap}
+\end{figure}
+
+\section{Full Results Table}
+
+Table~\ref{tab:results} lists the complete numerical results for all 54
+benchmark instances, using the updated CSV output generated after correcting
+the Semi-Greedy construction. The table reports exactly the values used for
+the plots.
+
+\begin{landscape}
+\begin{longtable}{l r r r r r r r r r}
+\caption{Complete results for all 54 benchmark instances.
+Rand.\ = Simple Randomized (average of 30 trials); Greedy = Simple Greedy;
+S-Greedy = Semi-Greedy ($\alpha=0.5$); LS(G) = Local Search from Greedy;
+LS(SG) = Local Search from Semi-Greedy; GRASP = best of 50 iterations;
+KB/UB = Known Best / Upper Bound (blank where not available).}
+\label{tab:results} \\
+\toprule
+Name & $|V|$ & $|E|$ & Rand. & Greedy & S-Greedy & LS(G) & LS(SG) & GRASP & KB/UB \\
+\midrule
+\endfirsthead
+\multicolumn{10}{c}{\tablename\ \thetable{} -- continued} \\
+\toprule
+Name & $|V|$ & $|E|$ & Rand. & Greedy & S-Greedy & LS(G) & LS(SG) & GRASP & KB/UB \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{Continued on next page} \\
+\endfoot
+\bottomrule
+\endlastfoot
+g1.rud & 800 & 19176 & 9599.20 & 10967 & 11110 & 11327 & 11327 & 11445 & 12078 \\
+g10.rud & 800 & 19176 & -76.00 & 1275 & 1335 & 1707 & 1682 & 1820 &  \\
+g11.rud & 800 & 1600 & 17.53 & 432 & 412 & 464 & 436 & 474 & 627 \\
+g12.rud & 800 & 1600 & -3.73 & 418 & 402 & 450 & 434 & 464 & 621 \\
+g13.rud & 800 & 1600 & 12.93 & 418 & 442 & 468 & 468 & 492 & 645 \\
+g14.rud & 800 & 4694 & 2337.23 & 2901 & 2933 & 2972 & 2967 & 2989 &  \\
+g15.rud & 800 & 4661 & 2321.37 & 2876 & 2925 & 2945 & 2956 & 2970 & 3187 \\
+g16.rud & 800 & 4672 & 2329.83 & 2896 & 2914 & 2949 & 2949 & 2977 & 3169 \\
+g17.rud & 800 & 4667 & 2328.43 & 2887 & 2919 & 2944 & 2959 & 2969 & 3172 \\
+g18.rud & 800 & 4694 & 27.10 & 807 & 703 & 863 & 834 & 896 &  \\
+g19.rud & 800 & 4661 & -49.60 & 743 & 636 & 786 & 764 & 798 &  \\
+g2.rud & 800 & 19176 & 9570.50 & 11036 & 11113 & 11396 & 11319 & 11483 & 12084 \\
+g20.rud & 800 & 4672 & -15.83 & 728 & 686 & 772 & 756 & 850 &  \\
+g21.rud & 800 & 4667 & -27.57 & 701 & 632 & 802 & 777 & 820 &  \\
+g22.rud & 2000 & 19990 & 9984.17 & 12402 & 12624 & 12799 & 12851 & 12991 & 14123 \\
+g23.rud & 2000 & 19990 & 10004.57 & 12300 & 12707 & 12738 & 12919 & 13031 & 14129 \\
+g24.rud & 2000 & 19990 & 9986.93 & 12361 & 12647 & 12778 & 12905 & 12988 & 14131 \\
+g25.rud & 2000 & 19990 & 9995.97 & 12393 & 12673 & 12803 & 12929 & 12976 &  \\
+g26.rud & 2000 & 19990 & 9975.87 & 12327 & 12599 & 12752 & 12849 & 12977 &  \\
+g27.rud & 2000 & 19990 & -6.73 & 2322 & 2359 & 2827 & 2836 & 2917 &  \\
+g28.rud & 2000 & 19990 & -36.93 & 2294 & 2238 & 2716 & 2739 & 2878 &  \\
+g29.rud & 2000 & 19990 & 24.73 & 2369 & 2527 & 2836 & 2883 & 2957 &  \\
+g3.rud & 800 & 19176 & 9609.83 & 11018 & 11179 & 11344 & 11397 & 11445 & 12077 \\
+g30.rud & 2000 & 19990 & 45.23 & 2412 & 2414 & 2926 & 2860 & 2988 &  \\
+g31.rud & 2000 & 19990 & -44.03 & 2334 & 2335 & 2787 & 2739 & 2877 &  \\
+g32.rud & 2000 & 4000 & 7.87 & 1026 & 1032 & 1154 & 1104 & 1160 & 1560 \\
+g33.rud & 2000 & 4000 & -10.27 & 1008 & 1000 & 1114 & 1060 & 1136 & 1537 \\
+g34.rud & 2000 & 4000 & -22.47 & 980 & 960 & 1124 & 1060 & 1146 & 1541 \\
+g35.rud & 2000 & 11778 & 5883.90 & 7284 & 7347 & 7438 & 7427 & 7493 & 8000 \\
+g36.rud & 2000 & 11766 & 5884.03 & 7222 & 7349 & 7391 & 7439 & 7468 & 7996 \\
+g37.rud & 2000 & 11785 & 5899.67 & 7254 & 7347 & 7443 & 7431 & 7493 & 8009 \\
+g38.rud & 2000 & 11779 & 5891.07 & 7231 & 7359 & 7418 & 7448 & 7473 &  \\
+g39.rud & 2000 & 11778 & 25.53 & 1938 & 1637 & 2135 & 1960 & 2100 &  \\
+g4.rud & 800 & 19176 & 9603.13 & 11050 & 11194 & 11473 & 11417 & 11492 &  \\
+g40.rud & 2000 & 11766 & -55.40 & 1896 & 1823 & 2087 & 2030 & 2087 &  \\
+g41.rud & 2000 & 11785 & 2.40 & 1876 & 1710 & 2048 & 1985 & 2117 &  \\
+g42.rud & 2000 & 11779 & 72.97 & 1967 & 1739 & 2160 & 2068 & 2149 &  \\
+g43.rud & 1000 & 9990 & 4990.90 & 6172 & 6318 & 6394 & 6428 & 6516 & 7027 \\
+g44.rud & 1000 & 9990 & 4991.13 & 6168 & 6334 & 6379 & 6443 & 6527 & 7022 \\
+g45.rud & 1000 & 9990 & 4995.57 & 6200 & 6333 & 6367 & 6470 & 6498 & 7020 \\
+g46.rud & 1000 & 9990 & 4993.67 & 6186 & 6324 & 6401 & 6430 & 6472 &  \\
+g47.rud & 1000 & 9990 & 5001.57 & 6231 & 6285 & 6415 & 6395 & 6494 &  \\
+g48.rud & 3000 & 6000 & 3009.40 & 6000 & 6000 & 6000 & 6000 & 6000 & 6000 \\
+g49.rud & 3000 & 6000 & 2992.93 & 6000 & 6000 & 6000 & 6000 & 6000 & 6000 \\
+g5.rud & 800 & 19176 & 9598.13 & 11056 & 11099 & 11365 & 11359 & 11451 &  \\
+g50.rud & 3000 & 6000 & 3006.67 & 5878 & 5866 & 5880 & 5866 & 5870 & 5998 \\
+g51.rud & 1000 & 5909 & 2941.53 & 3623 & 3673 & 3724 & 3715 & 3754 &  \\
+g52.rud & 1000 & 5916 & 2969.90 & 3632 & 3683 & 3716 & 3727 & 3751 &  \\
+g53.rud & 1000 & 5914 & 2958.23 & 3651 & 3685 & 3726 & 3727 & 3753 &  \\
+g54.rud & 1000 & 5916 & 2957.80 & 3633 & 3692 & 3732 & 3733 & 3760 &  \\
+g6.rud & 800 & 19176 & 48.53 & 1488 & 1726 & 1817 & 1935 & 1987 &  \\
+g7.rud & 800 & 19176 & -79.30 & 1422 & 1514 & 1719 & 1778 & 1799 &  \\
+g8.rud & 800 & 19176 & -76.07 & 1320 & 1385 & 1619 & 1758 & 1866 &  \\
+g9.rud & 800 & 19176 & -28.27 & 1428 & 1462 & 1720 & 1746 & 1841 &  \\
+\end{longtable}
+\end{landscape}
+
+
+\section{Analysis \& Key Observations}
+\label{sec:analysis}
+
+The updated results show a clear progression from simple constructive
+heuristics to randomized construction and local improvement. The following
+observations are based directly on all 54 rows of the final CSV output.
+
+\begin{enumerate}
+\item \textbf{Simple Randomized provides a useful baseline.}
+The Simple Randomized heuristic uses 30 random partitions per instance and
+reports their average cut value. Its overall average is approximately
+$3266.03$. The values vary considerably across the benchmark families;
+in particular, several signed-weight instances produce negative averages.
+This is expected because a purely random partition does not adapt to the
+structure of the graph.
+
+\item \textbf{The corrected Greedy heuristic is much stronger than the
+previous implementation.}
+After correcting the side-selection logic, Simple Greedy produces positive
+cut values on all 54 instances and has an average value of approximately
+$4711.80$. Semi-Greedy is higher than Simple Greedy on
+38 of the 54 instances (with two ties), showing that the randomized
+RCL construction frequently finds a better initial partition.
+
+\item \textbf{Semi-Greedy improves the constructive solution quality.}
+With $\alpha=0.5$, Semi-Greedy has an average value of approximately
+$4765.56$. It is especially effective on the larger dense instances,
+where its adaptive selection mechanism produces strong starting solutions.
+The value-based RCL also introduces diversification without abandoning the
+greedy contribution criterion.
+
+\item \textbf{Local Search substantially improves the constructive
+solutions.}
+Local Search from Greedy has an average value of approximately
+$4927.96$ and improves the Greedy solution on 52 of the
+54 instances. Local Search from Semi-Greedy has an average of approximately
+$4934.70$ and improves its starting solution on 51
+instances, with 3 ties. Comparing the two final local optima,
+LS(SG) is better on 24 instances, LS(G) is better on
+25 instances, and they tie on 5 instances. Thus, the
+1-flip improvement phase is highly effective for both starting strategies.
+
+\item \textbf{GRASP gives the strongest overall average performance.}
+GRASP, using 50 Semi-Greedy + Local Search iterations, achieves the highest
+average value among the six reported measures, approximately
+$5002.31$. It is at least as good as LS(G) on
+51 of 54 instances. GRASP is strictly better than LS(SG) on
+52 instances and ties it on 2 instances; therefore
+GRASP is at least as good as LS(SG) on all 54 instances. The multi-start
+design allows GRASP to explore multiple Semi-Greedy constructions and retain
+the best locally improved solution.
+
+\item \textbf{The few cases where GRASP does not beat LS(G) are small
+exceptions.}
+GRASP is below the single LS(G) result on only three instances:
+g39.rud (2135 vs 2100), g42.rud (2160 vs 2149), g50.rud (5880 vs 5870). These cases show that a finite 50-iteration
+metaheuristic run is not guaranteed to dominate every independently obtained
+single-start local optimum, even though its overall average is higher.
+
+\item \textbf{Comparison with known best values or upper bounds.}
+For the 24 benchmark instances for which a reference value is provided,
+GRASP achieves an average of approximately $89.47\%$ of the
+corresponding known best/upper-bound values. It reaches the reference value
+exactly on 2 instances (G48 and G49). The remaining gaps indicate
+that GRASP is a strong heuristic but does not guarantee the optimum.
+\end{enumerate}
+
+\section{Conclusion}
+
+The final experimental results demonstrate a clear advantage from combining
+construction heuristics with local improvement. Simple Greedy provides a
+fast deterministic baseline with an average value of $4711.80$,
+while Semi-Greedy raises the average to $4765.56$ by introducing
+value-based randomized selection.
+
+Local Search then improves both types of starting solutions substantially:
+LS(G) averages $4927.96$ and LS(SG) averages $4934.70$. The
+two local-search variants are close overall, indicating that the 1-flip
+neighborhood is capable of removing much of the initial difference between
+the constructive solutions.
+
+GRASP provides the strongest overall performance, with an average best value
+of $5002.31$. It is at least as good as LS(SG) on all 54 instances
+and at least as good as LS(G) on 51 instances. Its main advantage
+comes from combining the diversification of repeated Semi-Greedy
+constructions with the exploitation of Local Search.
+
+Overall, the experiments support the use of GRASP as the most robust method
+among those implemented for this benchmark set, while also showing that
+Local Search is a particularly important component for turning constructive
+solutions into high-quality Max-Cut solutions.
+
+\end{document}
