@@ -1,4 +1,4 @@
-# CSE-318: Artificial Intelligence
+# CSE-318: Artificial Intelligence Sessional
 
 Coursework implementations of core search and optimization algorithms in artificial intelligence.
 
